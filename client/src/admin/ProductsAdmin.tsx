@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Filter, GripVertical, MoreHorizontal, Pencil, Plus, Search, SlidersHorizontal, Star, Tags, X } from 'lucide-react';
 import { useData } from '../lib/useData';
-import { apiSend } from '../lib/api';
+import { ApiError, apiSend } from '../lib/api';
 import type { Category, CostInput, Product, UniversalComplimentaryItem, VariantGroup } from '../lib/types';
 import { DataTable } from './DataTable';
 import type { Column } from './DataTable';
@@ -1303,7 +1303,13 @@ export function ProductsAdmin() {
   const repostTelegram = async (product: Product) => {
     setBusy(true);
     try {
-      const result = await apiSend<{ status: string; reason?: string; product?: Product }>('POST', `/admin/products/${product.id}/telegram/reconcile`, {});
+      const reconcile = (body: { releaseStaleClaim?: boolean }) => apiSend<{ status: string; reason?: string; product?: Product }>('POST', `/admin/products/${product.id}/telegram/reconcile`, body);
+      const result = await reconcile({}).catch((err) => {
+        if (!(err instanceof ApiError) || err.reason !== 'reconciliation_claim_pending') throw err;
+        const confirmed = window.confirm(`An earlier repost of ${product.name} did not finish.\n\nOpen the Telegram channel and check for a new post of this product. If there is one, delete it first, or press Cancel.\n\nPress OK only if the channel has no new post. The product will be reposted.`);
+        if (!confirmed) throw err;
+        return reconcile({ releaseStaleClaim: true });
+      });
       if (result.status === 'republished' && result.product) {
         setData((current) => current?.map((item) => item.id === product.id ? result.product! : item) || current);
         setTelegramChecks((current) => ({ ...current, [product.id]: 'Reposted; old messages removed' }));

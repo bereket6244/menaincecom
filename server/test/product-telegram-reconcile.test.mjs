@@ -142,3 +142,35 @@ test('a definitive Telegram rejection releases the claim for a later repost', as
   assert.equal(result.status, 'republished');
   assert.equal(product.telegramMessageId, 50);
 });
+
+test('a stale claim is released only on request, and a missing photo does not leave a claim', async (t) => {
+  const previous = { token: process.env.TELEGRAM_BOT_TOKEN, chat: process.env.TELEGRAM_CHANNEL_ID };
+  process.env.TELEGRAM_BOT_TOKEN = 'test-token';
+  process.env.TELEGRAM_CHANNEL_ID = '-100';
+  t.after(() => {
+    for (const [key, value] of [['TELEGRAM_BOT_TOKEN', previous.token], ['TELEGRAM_CHANNEL_ID', previous.chat]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  });
+  const product = { id: 'p5', name: 'Card', status: 'published', telegramMessageId: 7,
+    photos: ['/uploads/does-not-exist.jpg'],
+    telegramReconcileClaim: { token: 'old', at: new Date().toISOString() } };
+  t.mock.method(records, 'get', async () => structuredClone(product));
+  t.mock.method(records, 'claimTelegramReconcile', async (_id, _messageId, claim) => { product.telegramReconcileClaim = claim; return true; });
+  t.mock.method(records, 'finishTelegramReconcile', async () => { delete product.telegramReconcileClaim; return product; });
+  const check = async () => ({ state: 'absent', present: [], absent: [7] });
+
+  let result = await reconcileDeletedTelegramPost('p5', { check, releaseStaleClaim: true });
+  assert.equal(result.reason, 'reconciliation_in_progress');
+  assert.equal(product.telegramReconcileClaim.token, 'old');
+
+  product.telegramReconcileClaim.at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  result = await reconcileDeletedTelegramPost('p5', { check });
+  assert.equal(result.reason, 'reconciliation_claim_pending');
+  assert.equal(product.telegramReconcileClaim.token, 'old');
+
+  result = await reconcileDeletedTelegramPost('p5', { check, releaseStaleClaim: true });
+  assert.equal(result.reason, 'reconciliation_failed');
+  assert.match(result.message, /does-not-exist/);
+  assert.equal(product.telegramReconcileClaim, undefined);
+});

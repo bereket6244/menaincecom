@@ -4,7 +4,10 @@ import { checkTelegramPostPresence } from './telegram-presence.mjs';
 import { createTelegramProductPost, deleteTelegramProductPost } from './product-telegram.mjs';
 import { normalizeProductStatus } from './product-model.mjs';
 
-export async function reconcileDeletedTelegramPost(id, { check = checkTelegramPostPresence, resolve = (product) => product } = {}) {
+// Longer than any run can take, so an older claim cannot belong to a live request.
+const STALE_CLAIM_MS = 15 * 60 * 1000;
+
+export async function reconcileDeletedTelegramPost(id, { check = checkTelegramPostPresence, resolve = (product) => product, releaseStaleClaim = false } = {}) {
   const product = await records.get('products', id);
   if (!product) return { status: 'not_found' };
   if (normalizeProductStatus(product.status) !== 'published' || product.deletedAt || product.telegramDeletedAt) {
@@ -14,7 +17,20 @@ export async function reconcileDeletedTelegramPost(id, { check = checkTelegramPo
     return { status: 'skipped', reason: 'no_saved_post' };
   }
   if (product.telegramCleanupStatus === 'pending') return { status: 'blocked', reason: 'previous_cleanup_pending' };
-  if (product.telegramReconcileClaim) return { status: 'blocked', reason: 'reconciliation_claim_pending' };
+  const pending = product.telegramReconcileClaim;
+  if (pending) {
+    if (Date.now() - Date.parse(pending.at) < STALE_CLAIM_MS) {
+      return { status: 'blocked', reason: 'reconciliation_in_progress',
+        message: 'A recent repost of this product may still be running. Try again in 15 minutes.' };
+    }
+    // An old claim means a send ended without a known result. Only an admin who
+    // has looked at the channel can rule out an already published replacement.
+    if (!releaseStaleClaim) {
+      return { status: 'blocked', reason: 'reconciliation_claim_pending',
+        message: 'An earlier repost did not finish. Check the Telegram channel for a new post of this product before retrying.' };
+    }
+    await records.finishTelegramReconcile(id, pending.token, {});
+  }
   const first = await check(product);
   if (first.state !== 'absent') return { status: first.state === 'present' ? 'present' : 'unverified', reason: first.reason || null, presence: first };
 
@@ -51,8 +67,9 @@ export async function reconcileDeletedTelegramPost(id, { check = checkTelegramPo
       || normalizeProductStatus(latest.status) !== 'published') {
       return { status: 'blocked', reason: 'product_changed' };
     }
+    const resolved = await resolve(latest);
     sent = true;
-    const patch = await createTelegramProductPost(await resolve(latest));
+    const patch = await createTelegramProductPost(resolved);
     const saved = await records.finishTelegramReconcile(id, claim.token, {
       ...patch,
       telegramSupersededMessageIds: oldIds,
@@ -74,6 +91,7 @@ export async function reconcileDeletedTelegramPost(id, { check = checkTelegramPo
   } catch (error) {
     // A Bot API 4xx response confirms that Telegram did not publish a post.
     // Release the claim so the admin can retry after fixing permissions or media.
+    if (error?.telegramNotSent) sent = false;
     definitiveRejection = sent && [400, 401, 403, 404, 413, 429].includes(Number(error?.code));
     if (sent && !definitiveRejection) {
       // Preserve the claim after a send/storage failure. A retry must not create a duplicate.

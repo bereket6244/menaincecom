@@ -4,6 +4,7 @@ export const OFFLINE_MESSAGE =
 export class ApiError extends Error {
   kind: 'offline' | 'db' | 'http';
   status?: number;
+  reason?: string;
   constructor(kind: 'offline' | 'db' | 'http', message: string, status?: number) {
     super(message);
     this.kind = kind;
@@ -140,15 +141,19 @@ function mutationCacheKeys(method: string, path: string) {
 async function parseError(res: Response): Promise<ApiError> {
   let message = `Request failed (${res.status})`;
   let dbDown = false;
+  let reason: string | undefined;
   try {
     const body = await res.json();
     if (body.message) message = body.message;
+    if (typeof body.reason === 'string') reason = body.reason;
     if (body.error === 'db_unavailable') dbDown = true;
   } catch { /* non-JSON error body */ }
   if (dbDown || res.status === 503) {
     return new ApiError('db', 'Database connection failed. Please try again shortly.', res.status);
   }
-  return new ApiError('http', message, res.status);
+  const error = new ApiError('http', message, res.status);
+  error.reason = reason;
+  return error;
 }
 
 /**

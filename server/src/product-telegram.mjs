@@ -206,12 +206,24 @@ async function telegramMultipart(token, method, form) {
   return result.result;
 }
 
+// Marks failures that happen before any send request leaves the server, so a
+// caller knows Telegram cannot have published anything.
+async function beforeSend(prepare) {
+  try {
+    return await prepare();
+  } catch (error) {
+    error.telegramNotSent = true;
+    throw error;
+  }
+}
+
 async function sendProductPost(product) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = product.telegramChannelId || configuredChannelId();
-  if (!token || !chatId) throw new Error('Telegram product synchronization is not configured.');
-  const caption = formatProductCaption(product);
-  const photos = syncedPhotos(product);
+  const { caption, photos } = await beforeSend(() => {
+    if (!token || !chatId) throw new Error('Telegram product synchronization is not configured.');
+    return { caption: formatProductCaption(product), photos: syncedPhotos(product) };
+  });
 
   if (photos.length === 0) {
     return [await telegramApi(token, 'sendMessage', { chat_id: chatId, text: caption })];
@@ -221,7 +233,7 @@ async function sendProductPost(product) {
     const form = new FormData();
     form.set('chat_id', chatId);
     form.set('caption', caption);
-    await appendPhoto(form, 'photo', photos[0]);
+    await beforeSend(() => appendPhoto(form, 'photo', photos[0]));
     return [await telegramMultipart(token, 'sendPhoto', form)];
   }
 
@@ -230,7 +242,7 @@ async function sendProductPost(product) {
   const media = [];
   for (let index = 0; index < photos.length; index += 1) {
     const field = `photo${index}`;
-    const reference = await appendPhoto(form, field, photos[index]);
+    const reference = await beforeSend(() => appendPhoto(form, field, photos[index]));
     media.push({ type: 'photo', media: reference, ...(index === 0 ? { caption } : {}) });
   }
   form.set('media', JSON.stringify(media));

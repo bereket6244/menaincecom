@@ -909,7 +909,10 @@ api.post('/admin/products/:id/telegram/reconcile', requireAdmin, dbRoute(async (
   if (process.env.TELEGRAM_SYNC_ENABLED !== 'true') {
     return res.status(409).json({ status: 'blocked', reason: 'telegram_sync_disabled', message: 'Telegram product synchronization is disabled.' });
   }
-  const result = await reconcileDeletedTelegramPost(req.params.id, { resolve: resolveTelegramProduct });
+  const result = await reconcileDeletedTelegramPost(req.params.id, {
+    resolve: resolveTelegramProduct,
+    releaseStaleClaim: req.body?.releaseStaleClaim === true,
+  });
   res.status(result.status === 'not_found' ? 404 : result.status === 'blocked' ? 409 : 200)
     .json(result.status === 'blocked' ? { ...result, message: result.message || `Telegram reconciliation needs review: ${result.reason}.` } : result);
 }));
