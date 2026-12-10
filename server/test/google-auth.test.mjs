@@ -42,7 +42,13 @@ test('Google customer creation, stable identity and safe linking', async (t) => 
   await assert.rejects(resolveGoogleUser(identity, 'password-user'), { status: 403 });
   await assert.rejects(resolveGoogleUser({ ...identity, sub: 'different', email: 'other@gmail.com' }, 'password-user'), { status: 409 });
   users.push({ id: 'admin', identifier: 'admin@gmail.com', role: 'admin' });
-  await assert.rejects(resolveGoogleUser({ ...identity, sub: 'admin-google', email: 'admin@gmail.com' }, 'admin'), { status: 409 });
+  const adminIdentity = { ...identity, sub: 'admin-google', email: 'admin@gmail.com' };
+  const admin = await resolveGoogleUser(adminIdentity);
+  assert.equal(admin.role, 'admin');
+  assert.equal(admin.googleSubject, 'admin-google');
+  assert.equal((await resolveGoogleUser(adminIdentity)).id, 'admin');
+  await assert.rejects(resolveGoogleUser({ ...adminIdentity, sub: 'other-google' }), { status: 403 });
+  await assert.rejects(resolveGoogleUser(adminIdentity, 'password-user'), { status: 403 });
 });
 
 test('Google endpoint verifies audience, browser nonce and rejects replay before creating sessions', async (t) => {

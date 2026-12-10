@@ -19,15 +19,20 @@ export async function resolveGoogleUser(payload, authenticatedId) {
   }
   const linked = await records.find('users', (user) => user.googleSubject === payload.sub);
   if (linked) {
-    if (linked.role !== 'customer' || (authenticatedId && linked.id !== authenticatedId)) {
-      throw Object.assign(new Error('This Google account cannot be used for this customer account.'), { status: 403 });
+    if (authenticatedId && linked.id !== authenticatedId) {
+      throw Object.assign(new Error('This Google account belongs to another account.'), { status: 403 });
     }
     return linked;
   }
   const existing = await records.find('users', (user) => user.identifier === email);
   if (existing) {
-    if (existing.role !== 'customer' || existing.googleSubject || existing.id !== authenticatedId) {
+    // A verified Google email may sign in to a promoted admin account. Customer
+    // password accounts still require an authenticated, explicit linking step.
+    if (existing.role !== 'admin' && (existing.googleSubject || existing.id !== authenticatedId)) {
       throw Object.assign(new Error('This email already has an account. Log in with your password, then connect Google from your account page.'), { status: 409 });
+    }
+    if (existing.googleSubject || (authenticatedId && existing.id !== authenticatedId)) {
+      throw Object.assign(new Error('This Google account belongs to another account.'), { status: 403 });
     }
     return records.update('users', existing.id, { googleSubject: payload.sub });
   }

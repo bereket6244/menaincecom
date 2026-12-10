@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Plus, ShieldCheck } from 'lucide-react';
+import { Plus, ShieldCheck, UserRoundPlus } from 'lucide-react';
 import { useData } from '../lib/useData';
 import { apiSend } from '../lib/api';
 import type { User } from '../lib/types';
@@ -26,7 +26,24 @@ export function AdminsAdmin() {
   const { data: admins, loading, reload } = useData<User[]>('/admin/users/admins');
   const { toast, online, user } = useApp();
   const [draft, setDraft] = useState<Draft | null>(null);
+  const [promoteEmail, setPromoteEmail] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const promote = async () => {
+    const identifier = promoteEmail?.trim().toLowerCase();
+    if (!identifier) { toast('error', 'Enter an existing account email or phone.'); return; }
+    setBusy(true);
+    try {
+      await apiSend('POST', '/admin/users/admins/promote', { identifier });
+      toast('success', 'Account promoted to admin. They can sign in again to use admin access.');
+      setPromoteEmail(null);
+      reload();
+    } catch (err) {
+      toast('error', (err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const save = async () => {
     if (!draft) return;
@@ -92,13 +109,38 @@ export function AdminsAdmin() {
         loading={loading}
         searchText={(u) => `${u.name} ${u.identifier}`}
         onBulkDelete={bulkDelete}
-        toolbar={
-          <Button onClick={() => setDraft({ ...EMPTY })} disabled={!online}>
+        toolbar={<div className="flex flex-wrap gap-2">
+          <Button onClick={() => setPromoteEmail('')} disabled={!online}>
+            <UserRoundPlus className="h-3.5 w-3.5" /> Make existing account admin
+          </Button>
+          <Button variant="ghost" onClick={() => setDraft({ ...EMPTY })} disabled={!online}>
             <Plus className="h-3.5 w-3.5" /> New admin
           </Button>
-        }
+        </div>}
         emptyMessage="No admins found."
       />
+
+      <Modal open={promoteEmail !== null} onClose={() => setPromoteEmail(null)} title="Make existing account admin">
+        {promoteEmail !== null && <div className="space-y-4">
+          <p className="text-xs text-muted">Use the email or phone already on their account. They will get admin access when they sign in again.</p>
+          <div>
+            <SysLabel>Account email or phone</SysLabel>
+            <input
+              value={promoteEmail}
+              onChange={(e) => setPromoteEmail(e.target.value)}
+              onKeyDown={(e) => { if (e.key === 'Enter') void promote(); }}
+              className="field mt-1"
+              autoComplete="email"
+              spellCheck={false}
+              placeholder="name@example.com"
+            />
+          </div>
+          <div className="flex justify-end gap-2 border-t border-edge pt-3">
+            <Button variant="ghost" onClick={() => setPromoteEmail(null)}>Cancel</Button>
+            <Button onClick={promote} busy={busy}>Make admin</Button>
+          </div>
+        </div>}
+      </Modal>
 
       <Modal open={draft !== null} onClose={() => setDraft(null)} title="New admin">
         {draft && (

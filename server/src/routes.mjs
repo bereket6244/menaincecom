@@ -235,6 +235,18 @@ api.post('/admin/users/admins', requireAdmin, dbRoute(async (req, res) => {
   res.status(201).json({ user: publicUser(user) });
 }));
 
+api.post('/admin/users/admins/promote', requireAdmin, dbRoute(async (req, res) => {
+  const identifier = String(req.body?.identifier || '').trim().toLowerCase();
+  if (!identifier || identifier.length > 190) {
+    return res.status(400).json({ error: 'bad_request', message: 'Enter an existing account email or phone.' });
+  }
+  const user = await records.find('users', (u) => u.identifier === identifier);
+  if (!user) return res.status(404).json({ error: 'not_found', message: 'No account was found with that email or phone.' });
+  if (user.role === 'admin') return res.status(409).json({ error: 'exists', message: 'This account is already an admin.' });
+  const promoted = await records.update('users', user.id, { role: 'admin' });
+  res.json({ user: publicUser(promoted) });
+}));
+
 api.delete('/admin/users/admins/:id', requireAdmin, dbRoute(async (req, res) => {
   if (req.params.id === req.auth.id) {
     return res.status(400).json({ error: 'bad_request', message: 'You cannot delete your own admin account.' });

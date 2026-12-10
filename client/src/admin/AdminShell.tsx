@@ -6,6 +6,7 @@ import {
 import { useApp } from '../store/AppContext';
 import { apiGet, apiSend } from '../lib/api';
 import { BrandLogo } from '../components/BrandLogo';
+import { GoogleSignIn } from '../components/GoogleSignIn';
 import { StatusBanners, Toasts, Button, SysLabel } from '../components/ui';
 import { cx } from '../lib/utils';
 
@@ -65,6 +66,7 @@ function AdminLogin() {
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required className="field mt-1" />
         </div>
         <Button type="submit" busy={busy} className="w-full py-2">Log in</Button>
+        <GoogleSignIn onSuccess={() => { toast('success', 'Welcome! You are signed in.'); }} />
       </form>
     </div>
   );
